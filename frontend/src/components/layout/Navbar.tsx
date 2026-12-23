@@ -1,123 +1,124 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { Link, useLocation } from 'react-router-dom';
+import { motion, AnimatePresence, MotionConfig, useScroll } from 'framer-motion';
+import { FiArrowRight } from 'react-icons/fi';
 import { NAV_LINKS } from '@/lib/nav';
 import { useScrolled } from '@/hooks/useScrolled';
 import { useLockBodyScroll } from '@/hooks/useLockBodyScroll';
-import { duration, ease, springSoft, staggerContainer, fadeUp } from '@/lib/motion';
+
+// "Contacto" ya está representado por el botón "Hablemos"
+const LINKS = NAV_LINKS.filter((link) => link.to !== '/contacto');
+const SPRING = { type: 'spring', stiffness: 380, damping: 32 } as const;
 
 export default function Navbar() {
   const { pathname } = useLocation();
   const scrolled = useScrolled(16);
+  const { scrollYProgress } = useScroll();
   const [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const navRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
 
   useLockBodyScroll(open);
 
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
+  useEffect(() => setOpen(false), [pathname]);
 
   useEffect(() => {
     if (!open) return;
-
-    const panel = panelRef.current;
-    panel?.querySelector<HTMLElement>('a, button')?.focus();
-
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setOpen(false);
         toggleRef.current?.focus();
         return;
       }
-      if (event.key !== 'Tab' || !panel) return;
-
-      const focusables = panel.querySelectorAll<HTMLElement>('a[href], button:not([disabled])');
-      if (focusables.length === 0) return;
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
+      if (event.key !== 'Tab' || !navRef.current) return;
+      const items = Array.from(
+        navRef.current.querySelectorAll<HTMLElement>('a[href], button'),
+      ).filter((el) => el.offsetParent !== null);
+      const current = items.indexOf(document.activeElement as HTMLElement);
+      event.preventDefault();
+      items[(current + (event.shiftKey ? -1 : 1) + items.length) % items.length]?.focus();
     }
-
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [open]);
 
   return (
-    <>
-      <header className="fixed inset-x-0 top-4 z-50 flex justify-center px-4 pointer-events-none">
+    <MotionConfig reducedMotion="user">
+      {open && (
+        <div
+          aria-hidden="true"
+          onClick={() => setOpen(false)}
+          className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm lg:hidden"
+        />
+      )}
+
+      <header className="pointer-events-none fixed inset-x-0 top-4 z-50 flex justify-center px-4">
         <motion.nav
-          initial={{ y: -20, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          transition={{ duration: duration.normal, ease: ease.outQuart }}
+          ref={navRef}
           aria-label="Principal"
-          className={`pointer-events-auto flex items-center justify-between gap-4 rounded-full px-3 py-2 transition-all duration-300 ${
+          initial={{ y: -80, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={{ ...SPRING, delay: 0.2 }}
+          className={`pointer-events-auto relative w-full max-w-sm overflow-hidden rounded-[28px] border p-1.5 backdrop-blur-xl transition-colors duration-300 lg:w-auto lg:max-w-none ${
             scrolled || open
-              ? 'bg-[var(--color-ink)]/80 backdrop-blur-md border border-[var(--color-border)] shadow-xl shadow-black/10'
-              : 'bg-[var(--color-ink)]/50 backdrop-blur-sm border border-[var(--color-border)]/50'
+              ? 'border-white/15 bg-[var(--color-ink)]/85 shadow-2xl shadow-black/40'
+              : 'border-white/10 bg-[var(--color-ink)]/55'
           }`}
         >
-          {/* Logo / Monograma */}
-          <Link
-            to="/"
-            className="group flex items-center gap-2.5 rounded-full pl-1 pr-3 py-1 transition-colors hover:bg-white/5"
-            aria-label="Elías Cárdenas — Inicio"
-          >
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--color-paper)] font-display text-xs font-bold text-[var(--color-ink)] transition-transform group-hover:scale-105">
-              E
-            </span>
-            <span className="text-xs font-semibold text-[var(--color-paper)] tracking-tight">
-              Elías
-            </span>
-          </Link>
+          <div className="flex items-center justify-between gap-6">
+            <Link to="/" aria-label="Elías Cárdenas, inicio" className="group flex items-center">
+              <motion.span
+                whileHover={{ rotate: -10, scale: 1.08 }}
+                transition={SPRING}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--color-paper)] font-display text-sm font-bold text-[var(--color-ink)]"
+              >
+                E
+              </motion.span>
+              {/* El nombre se pliega al hacer scroll: la píldora se compacta */}
+              <motion.span
+                initial={false}
+                animate={{ width: scrolled ? 0 : 'auto', opacity: scrolled ? 0 : 1 }}
+                transition={SPRING}
+                className="overflow-hidden whitespace-nowrap text-sm font-semibold text-[var(--color-paper)]"
+              >
+                <span className="pl-2.5">Elías</span>
+              </motion.span>
+            </Link>
 
-          {/* Enlaces Desktop (Pill Slider Effect) */}
-          <ul className="hidden items-center gap-1 lg:flex">
-            {NAV_LINKS.map((link) => (
-              <li key={link.to} className="relative">
-                <NavLink
-                  to={link.to}
-                  end={link.to === '/'}
-                  className={({ isActive }) =>
-                    `relative z-10 block rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors duration-200 ${
-                      isActive
-                        ? 'text-[var(--color-ink)]'
-                        : 'text-[var(--color-paper-dim)] hover:text-[var(--color-paper)]'
-                    }`
-                  }
-                >
-                  {({ isActive }) => (
-                    <>
-                      <span className="relative z-10">{link.label}</span>
-                      {isActive && (
-                        <motion.span
-                          layoutId="nav-active-pill"
-                          transition={springSoft}
-                          className="absolute inset-0 z-0 rounded-full bg-[var(--color-paper)]"
-                        />
+            <ul className="hidden items-center lg:flex" onMouseLeave={() => setHovered(null)}>
+              {LINKS.map((link) => {
+                const active = pathname === link.to;
+                return (
+                  <li key={link.to}>
+                    <Link
+                      to={link.to}
+                      aria-current={active ? 'page' : undefined}
+                      onMouseEnter={() => setHovered(link.to)}
+                      className={`relative block rounded-full px-4 py-2 text-[13px] font-medium transition-colors ${
+                        active ? 'text-[var(--color-ink)]' : 'text-[var(--color-paper-dim)] hover:text-[var(--color-paper)]'
+                      }`}
+                    >
+                      {hovered === link.to && !active && (
+                        <motion.span layoutId="nav-hover" transition={SPRING} className="absolute inset-0 rounded-full bg-white/10" />
                       )}
-                    </>
-                  )}
-                </NavLink>
-              </li>
-            ))}
-          </ul>
+                      {active && (
+                        <motion.span layoutId="nav-active" transition={SPRING} className="absolute inset-0 rounded-full bg-[var(--color-paper)]" />
+                      )}
+                      <span className="relative">{link.label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
 
-          {/* Acciones & Menú Móvil */}
-          <div className="flex items-center gap-2">
             <Link
               to="/contacto"
-              className="hidden rounded-full bg-[var(--color-paper)] px-3.5 py-1.5 text-xs font-medium text-[var(--color-ink)] transition-all duration-200 hover:bg-white hover:shadow-md active:scale-95 lg:inline-block"
+              className="group hidden items-center gap-2 rounded-full border border-white/20 px-4 py-2 text-[13px] font-medium text-[var(--color-paper)] transition-colors hover:border-[var(--color-signal)] lg:flex"
             >
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--color-signal)]" />
               Hablemos
+              <FiArrowRight aria-hidden="true" className="transition-transform group-hover:translate-x-1" />
             </Link>
 
             <button
@@ -125,77 +126,56 @@ export default function Navbar() {
               type="button"
               onClick={() => setOpen(!open)}
               aria-expanded={open}
-              aria-controls="menu-movil"
               aria-label={open ? 'Cerrar menú' : 'Abrir menú'}
-              className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-white/10 transition-colors lg:hidden"
+              className="flex h-9 w-9 items-center justify-center rounded-full lg:hidden"
             >
-              <span className="relative block h-3 w-4" aria-hidden="true">
-                <motion.span
-                  animate={open ? { rotate: 45, y: 5 } : { rotate: 0, y: 0 }}
-                  transition={{ duration: duration.quick, ease: ease.inOut }}
-                  className="absolute inset-x-0 top-0 h-0.5 rounded-full bg-[var(--color-paper)]"
-                />
-                <motion.span
-                  animate={open ? { rotate: -45, y: -5 } : { rotate: 0, y: 0 }}
-                  transition={{ duration: duration.quick, ease: ease.inOut }}
-                  className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-[var(--color-paper)]"
-                />
+              <span className="relative block h-2.5 w-5" aria-hidden="true">
+                <motion.span animate={{ rotate: open ? 45 : 0, y: open ? 4 : 0 }} className="absolute inset-x-0 top-0 h-0.5 bg-[var(--color-paper)]" />
+                <motion.span animate={{ rotate: open ? -45 : 0, y: open ? -4 : 0 }} className="absolute inset-x-0 bottom-0 h-0.5 bg-[var(--color-paper)]" />
               </span>
             </button>
           </div>
+
+          {/* Menú móvil: la misma píldora se expande */}
+          <AnimatePresence>
+            {open && (
+              <motion.ul
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={SPRING}
+                className="overflow-hidden lg:hidden"
+              >
+                {NAV_LINKS.map((link, i) => (
+                  <motion.li
+                    key={link.to}
+                    initial={{ x: -16, opacity: 0 }}
+                    animate={{ x: 0, opacity: 1 }}
+                    transition={{ delay: 0.05 + i * 0.04 }}
+                  >
+                    <Link
+                      to={link.to}
+                      onClick={() => setOpen(false)}
+                      className={`block rounded-2xl px-4 py-3 text-base font-medium ${
+                        pathname === link.to ? 'bg-white/10 text-[var(--color-paper)]' : 'text-[var(--color-paper-dim)]'
+                      }`}
+                    >
+                      {link.label}
+                    </Link>
+                  </motion.li>
+                ))}
+              </motion.ul>
+            )}
+          </AnimatePresence>
+
+          {/* Progreso de lectura */}
+          <motion.span
+            aria-hidden="true"
+            style={{ scaleX: scrollYProgress }}
+            className="absolute inset-x-6 bottom-0 h-px origin-left bg-[var(--color-signal)]"
+          />
         </motion.nav>
       </header>
-
-      {/* Overlay Móvil Flotante */}
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            id="menu-movil"
-            ref={panelRef}
-            initial={{ opacity: 0, scale: 0.95, y: -10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: -10 }}
-            transition={{ duration: duration.quick, ease: ease.outQuart }}
-            className="fixed inset-x-4 top-20 z-40 max-w-sm mx-auto overflow-hidden rounded-3xl bg-[var(--color-ink)]/95 border border-[var(--color-border)] p-6 shadow-2xl backdrop-blur-xl lg:hidden"
-          >
-            <motion.ul
-              initial="hidden"
-              animate="visible"
-              variants={staggerContainer(0.045, 0.04)}
-              className="flex flex-col gap-2"
-            >
-              {NAV_LINKS.map((link, i) => (
-                <motion.li key={link.to} variants={fadeUp}>
-                  <Link
-                    to={link.to}
-                    onClick={() => setOpen(false)}
-                    className={`flex items-center justify-between rounded-2xl px-4 py-3 transition-colors ${
-                      pathname === link.to
-                        ? 'bg-white/10 text-[var(--color-paper)]'
-                        : 'text-[var(--color-paper-dim)] hover:bg-white/5 hover:text-[var(--color-paper)]'
-                    }`}
-                  >
-                    <span className="text-base font-medium">{link.label}</span>
-                    <span className="t-num text-xs text-[var(--color-muted)]">
-                      {String(i + 1).padStart(2, '0')}
-                    </span>
-                  </Link>
-                </motion.li>
-              ))}
-              
-              <motion.li variants={fadeUp} className="pt-2">
-                <Link
-                  to="/contacto"
-                  onClick={() => setOpen(false)}
-                  className="flex w-full items-center justify-center rounded-2xl bg-[var(--color-paper)] py-3 text-sm font-medium text-[var(--color-ink)]"
-                >
-                  Hablemos
-                </Link>
-              </motion.li>
-            </motion.ul>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </>
+    </MotionConfig>
   );
 }

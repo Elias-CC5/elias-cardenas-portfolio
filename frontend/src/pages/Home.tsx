@@ -12,27 +12,6 @@ import FloatingTech from '@/components/sections/FloatingTech';
 import TerminalSection from '@/components/sections/TerminalSection';
 import { fadeUp, staggerContainer, viewportOnce } from '@/lib/motion';
 
-/**
- * Portada.
- *
- * Dos bloques que van sueltos y tres que se apilan:
- *
- *   Hero            a sangre, con su propio parallax de scroll.
- *   MacbookScroll    su animación depende de recorrer una altura entera,
- *                    así que no puede vivir dentro de un panel `sticky`.
- *   ── pila ──────────────────────────────────────────────────────────
- *   1. Ficha técnica  (negro)
- *   2. Proyectos      (blanco)
- *   3. Contacto       (negro)
- *
- * Los tres paneles alternan blanco y negro igual que /sobre-mi, y por el
- * mismo mecanismo: `ScrollStack` publica `--fg`, `--bg`, `--line` y `--surf`
- * en cada panel, y el marcado de dentro los lee en lugar de fijar un color.
- *
- * Lo que se apila tiene que caber en una pantalla — lo que sobresale de un
- * `sticky` queda por debajo del pliegue sin forma de llegar. Por eso el panel
- * de proyectos son tres filas y no una grilla.
- */
 
 export default function Home() {
   const featured = projects.slice(0, 3);
