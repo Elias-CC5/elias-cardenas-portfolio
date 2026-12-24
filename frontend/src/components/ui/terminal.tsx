@@ -1,147 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { motion, useInView, useMotionTemplate, useMotionValue, useReducedMotion } from 'framer-motion';
+import { FiCheck, FiCopy, FiRotateCcw, FiSkipForward } from 'react-icons/fi';
 import { cn } from '@/lib/utils';
-
-/**
- * Terminal que se escribe sola.
- *
- * Adaptada del componente original en cuatro puntos:
- *
- * 1. Se eliminó todo el sistema de audio — unas 150 líneas de mapas de
- *    sonido por tecla más un `AudioContext`. Pedía `/sounds/sound.ogg`, un
- *    archivo que no existe en el proyecto, así que abría un contexto de
- *    audio en cada visita para nada.
- * 2. Usaba la clase `no-visible-scrollbar`, que tampoco existe acá. La del
- *    proyecto se llama `hide-scrollbar`.
- * 3. Los colores salían de `neutral-*` sueltos. Ahora usa los tokens del
- *    sistema, así la terminal pertenece al sitio en vez de parecer pegada.
- * 4. Respeta `prefers-reduced-motion`: con esa preferencia el contenido
- *    aparece completo de una vez, sin tipeo.
- */
-
-function useInView(ref: React.RefObject<HTMLElement | null>, once = true) {
-  const [inView, setInView] = useState(false);
-  const triggered = useRef(false);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || (once && triggered.current)) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting && !triggered.current) {
-          setInView(true);
-          if (once) {
-            triggered.current = true;
-            observer.disconnect();
-          }
-        }
-      },
-      { threshold: 0.1 },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [ref, once]);
-
-  return inView;
-}
-
-type TokenType =
-  | 'command'
-  | 'flag'
-  | 'string'
-  | 'number'
-  | 'operator'
-  | 'path'
-  | 'variable'
-  | 'comment'
-  | 'default';
-
-interface Token {
-  type: TokenType;
-  value: string;
-}
-
-function tokenizeBash(text: string): Token[] {
-  const tokens: Token[] = [];
-  const words = text.split(/(\s+)/);
-  let isFirstWord = true;
-
-  for (const word of words) {
-    if (/^\s+$/.test(word)) {
-      tokens.push({ type: 'default', value: word });
-      continue;
-    }
-    if (word.startsWith('#')) {
-      tokens.push({ type: 'comment', value: word });
-      continue;
-    }
-    if (word.startsWith('$')) {
-      tokens.push({ type: 'variable', value: word });
-      isFirstWord = false;
-      continue;
-    }
-    if (word.startsWith('-')) {
-      tokens.push({ type: 'flag', value: word });
-      isFirstWord = false;
-      continue;
-    }
-    if (/^["'].*["']$/.test(word)) {
-      tokens.push({ type: 'string', value: word });
-      isFirstWord = false;
-      continue;
-    }
-    if (/^\d+$/.test(word)) {
-      tokens.push({ type: 'number', value: word });
-      isFirstWord = false;
-      continue;
-    }
-    if (/^[|>&<]+$/.test(word)) {
-      tokens.push({ type: 'operator', value: word });
-      isFirstWord = true;
-      continue;
-    }
-    if (word.includes('/') || word.startsWith('.') || word.startsWith('~')) {
-      tokens.push({ type: 'path', value: word });
-      isFirstWord = false;
-      continue;
-    }
-    if (isFirstWord) {
-      tokens.push({ type: 'command', value: word });
-      isFirstWord = false;
-      continue;
-    }
-    tokens.push({ type: 'default', value: word });
-  }
-  return tokens;
-}
-
-const tokenColors: Record<TokenType, string> = {
-  command: 'text-emerald-400',
-  flag: 'text-sky-400',
-  string: 'text-amber-300',
-  number: 'text-violet-400',
-  operator: 'text-rose-400',
-  path: 'text-cyan-300',
-  variable: 'text-pink-400',
-  comment: 'text-[var(--color-muted)]',
-  default: 'text-[var(--color-paper-dim)]',
-};
-
-function Highlighted({ text }: { text: string }) {
-  return (
-    <>
-      {tokenizeBash(text).map((token, i) => (
-        <span key={i} className={tokenColors[token.type]}>
-          {token.value}
-        </span>
-      ))}
-    </>
-  );
-}
-
-interface TerminalLine {
-  type: 'command' | 'output';
-  content: string;
-}
 
 export interface TerminalProps {
   commands: string[];
@@ -153,181 +13,191 @@ export interface TerminalProps {
   initialDelay?: number;
 }
 
+const NO_OUTPUTS: Record<number, string[]> = {};
+const START = { i: 0, chars: 0, outs: 0, ran: false };
+
+/** Resaltado sobrio: comando, textos entre comillas y banderas. */
+function Highlighted({ text }: { text: string }) {
+  // Las comillas se capturan completas, aunque tengan espacios dentro
+  const parts = text.match(/"[^"]*"?|'[^']*'?|\s+|[^\s"']+/g) ?? [];
+  let first = true;
+  return (
+    <>
+      {parts.map((part, i) => {
+        let color = 'text-[var(--color-paper-dim)]';
+        if (/^["']/.test(part)) color = 'text-emerald-300';
+        else if (part.startsWith('-')) color = 'text-[var(--color-muted)]';
+        else if (/^(&&|\|\|?|;)$/.test(part)) {
+          color = 'text-[var(--color-muted)]';
+          first = true;
+        } else if (first && part.trim()) {
+          color = 'font-semibold text-[var(--color-paper)]';
+          first = false;
+        }
+        return (
+          <span key={i} className={color}>
+            {part}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
 export function Terminal({
   commands,
-  outputs = {},
+  outputs = NO_OUTPUTS,
   username = 'elias',
   className,
   typingSpeed = 45,
   delayBetweenCommands = 900,
   initialDelay = 400,
 }: TerminalProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const inView = useInView(containerRef);
+  const ref = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const inView = useInView(ref, { once: true, amount: 0.3 });
+  const reduced = useReducedMotion();
+  const [pos, setPos] = useState(START);
+  const [copied, setCopied] = useState(false);
 
-  const [reduced] = useState(
-    () =>
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-  );
+  // Brillo que sigue al cursor, sin volver a renderizar
+  const mouseX = useMotionValue(-400);
+  const mouseY = useMotionValue(-400);
+  const glow = useMotionTemplate`radial-gradient(320px circle at ${mouseX}px ${mouseY}px, rgba(52,211,153,0.08), transparent 70%)`;
 
-  const [lines, setLines] = useState<TerminalLine[]>([]);
-  const [currentText, setCurrentText] = useState('');
-  const [commandIdx, setCommandIdx] = useState(0);
-  const [charIdx, setCharIdx] = useState(0);
-  const [outputIdx, setOutputIdx] = useState(-1);
-  const [phase, setPhase] = useState<
-    'idle' | 'typing' | 'executing' | 'outputting' | 'pausing' | 'done'
-  >('idle');
-  const [cursorVisible, setCursorVisible] = useState(true);
-
-  const currentCommand = commands[commandIdx] || '';
-  const currentOutputs = useMemo(() => outputs[commandIdx] || [], [outputs, commandIdx]);
-  const isLastCommand = commandIdx === commands.length - 1;
-
-  // Arranque. Con movimiento reducido se vuelca todo de una vez.
-  useEffect(() => {
-    if (!inView || phase !== 'idle') return;
-
-    if (reduced) {
-      const all: TerminalLine[] = [];
-      commands.forEach((command, i) => {
-        all.push({ type: 'command', content: command });
-        (outputs[i] || []).forEach((out) => all.push({ type: 'output', content: out }));
-      });
-      setLines(all);
-      setPhase('done');
-      return;
-    }
-
-    const t = setTimeout(() => setPhase('typing'), initialDelay);
-    return () => clearTimeout(t);
-  }, [inView, phase, initialDelay, reduced, commands, outputs]);
+  const last = commands.length - 1;
+  const command = commands[pos.i] ?? '';
+  const total = outputs[pos.i]?.length ?? 0;
+  const done = Boolean(reduced) || last < 0 || (pos.i >= last && pos.ran && pos.outs >= total);
+  const shown = reduced ? last : pos.i;
 
   useEffect(() => {
-    if (phase !== 'typing') return;
-    if (charIdx < currentCommand.length) {
-      const t = setTimeout(
-        () => {
-          setCurrentText(currentCommand.slice(0, charIdx + 1));
-          setCharIdx((c) => c + 1);
-        },
-        typingSpeed + Math.random() * 30,
-      );
-      return () => clearTimeout(t);
-    }
-    const t = setTimeout(() => setPhase('executing'), 120);
-    return () => clearTimeout(t);
-  }, [phase, charIdx, currentCommand, typingSpeed]);
+    if (!inView || done) return;
+    let next = pos;
+    let delay = typingSpeed;
 
-  useEffect(() => {
-    if (phase !== 'executing') return;
-    setLines((prev) => [...prev, { type: 'command', content: currentCommand }]);
-    setCurrentText('');
-    if (currentOutputs.length > 0) {
-      setOutputIdx(0);
-      setPhase('outputting');
+    if (pos.chars < command.length) {
+      next = { ...pos, chars: pos.chars + 1 };
+      if (pos.chars === 0) delay = pos.i === 0 ? initialDelay : delayBetweenCommands;
+      else delay += Math.random() * 30;
+    } else if (!pos.ran) {
+      next = { ...pos, ran: true };
+      delay = 220;
+    } else if (pos.outs < total) {
+      next = { ...pos, outs: pos.outs + 1 };
+      delay = 130;
     } else {
-      setPhase(isLastCommand ? 'done' : 'pausing');
+      next = { ...START, i: pos.i + 1 };
+      delay = 100;
     }
-  }, [phase, currentCommand, currentOutputs.length, isLastCommand]);
+
+    const timer = setTimeout(() => setPos(next), delay);
+    return () => clearTimeout(timer);
+  }, [inView, done, pos, command, total, typingSpeed, initialDelay, delayBetweenCommands]);
 
   useEffect(() => {
-    if (phase !== 'outputting') return;
-    if (outputIdx >= 0 && outputIdx < currentOutputs.length) {
-      const t = setTimeout(() => {
-        setLines((prev) => [...prev, { type: 'output', content: currentOutputs[outputIdx] }]);
-        setOutputIdx((i) => i + 1);
-      }, 150);
-      return () => clearTimeout(t);
+    const body = bodyRef.current;
+    if (body) body.scrollTop = body.scrollHeight;
+  }, [pos]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(commands.join('\n'));
+      setCopied(true);
+    } catch {
+      setCopied(false);
     }
-    const t = setTimeout(() => setPhase(isLastCommand ? 'done' : 'pausing'), 300);
-    return () => clearTimeout(t);
-  }, [phase, outputIdx, currentOutputs, isLastCommand]);
+  };
 
-  useEffect(() => {
-    if (phase !== 'pausing') return;
-    const t = setTimeout(() => {
-      setCharIdx(0);
-      setOutputIdx(-1);
-      setCommandIdx((c) => c + 1);
-      setPhase('typing');
-    }, delayBetweenCommands);
-    return () => clearTimeout(t);
-  }, [phase, delayBetweenCommands]);
-
-  useEffect(() => {
-    if (reduced) return;
-    const interval = setInterval(() => setCursorVisible((v) => !v), 530);
-    return () => clearInterval(interval);
-  }, [reduced]);
-
-  useEffect(() => {
-    if (contentRef.current) contentRef.current.scrollTop = contentRef.current.scrollHeight;
-  }, [lines, phase]);
+  const skip = () => setPos({ i: last, chars: commands[last]?.length ?? 0, outs: outputs[last]?.length ?? 0, ran: true });
 
   const prompt = (
-    <span className="text-[var(--color-muted)]">
-      <span className="text-sky-400">{username}</span>
-      <span className="text-emerald-500">@</span>
-      <span className="text-sky-400">macbook</span>
-      <span className="text-[var(--color-muted)]">:</span>
-      <span className="text-cyan-300">~</span>
-      <span className="text-[var(--color-muted)]">$</span>{' '}
+    <span className="select-none text-emerald-400">
+      <span className="sr-only">{username}: </span>➜ <span className="text-[var(--color-muted)]">~ </span>
     </span>
   );
+  const cursor = (
+    <span aria-hidden="true" className={cn('ml-0.5 inline-block h-4 w-2 bg-emerald-400 align-middle', done && !reduced && 'animate-pulse')} />
+  );
+  const button = 'flex h-8 w-8 items-center justify-center rounded-full text-[var(--color-muted)] transition-colors hover:bg-white/10 hover:text-[var(--color-paper)]';
 
   return (
-    <div ref={containerRef} className={cn('mx-auto w-full max-w-2xl font-mono text-xs', className)}>
-      <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-ink-2)] shadow-[var(--shadow-raised)]">
-        <div className="flex items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
-          <div className="flex items-center gap-1.5">
-            <div className="h-3 w-3 rounded-full bg-red-500" />
-            <div className="h-3 w-3 rounded-full bg-yellow-500" />
-            <div className="h-3 w-3 rounded-full bg-green-500" />
-          </div>
-          <div className="flex-1 text-center">
-            <span className="t-label truncate text-[var(--color-muted)]">{username} — bash</span>
-          </div>
-          <div className="w-[52px]" />
-        </div>
+    <motion.div
+      ref={ref}
+      initial={reduced ? false : { opacity: 0, y: 24 }}
+      animate={inView ? { opacity: 1, y: 0 } : undefined}
+      transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+      onPointerMove={(e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        mouseX.set(e.clientX - rect.left);
+        mouseY.set(e.clientY - rect.top);
+      }}
+      onPointerLeave={() => {
+        mouseX.set(-400);
+        mouseY.set(-400);
+      }}
+      className={cn('relative mx-auto w-full max-w-2xl overflow-hidden rounded-3xl border border-white/10 bg-[var(--color-ink-2)] font-mono text-[13px] shadow-2xl shadow-black/40', className)}
+    >
+      <motion.div aria-hidden="true" style={{ background: glow }} className="pointer-events-none absolute inset-0" />
 
-        <div ref={contentRef} className="hide-scrollbar h-80 overflow-y-auto p-4">
-          {lines.map((line, i) => (
-            <div key={i} className="leading-relaxed whitespace-pre-wrap">
-              {line.type === 'command' ? (
-                <span>
-                  {prompt}
-                  <Highlighted text={line.content} />
-                </span>
-              ) : (
-                <span className="text-[var(--color-paper-dim)]">{line.content}</span>
-              )}
-            </div>
-          ))}
-
-          {phase === 'typing' && (
-            <div className="leading-relaxed whitespace-pre-wrap">
-              {prompt}
-              <Highlighted text={currentText} />
-              <span className="ml-0.5 inline-block h-4 w-2 bg-[var(--color-paper)] align-middle" />
-            </div>
+      <div className="relative flex items-center justify-between border-b border-white/10 py-2 pl-5 pr-3">
+        <span className="text-xs text-[var(--color-muted)]">
+          {username}@macbook: ~
+        </span>
+        <div className="flex gap-1">
+          {!done && (
+            <button type="button" onClick={skip} aria-label="Saltar animación" title="Saltar" className={button}>
+              <FiSkipForward />
+            </button>
           )}
-
-          {(phase === 'done' || phase === 'pausing' || phase === 'outputting') && (
-            <div className="leading-relaxed whitespace-pre-wrap">
-              {prompt}
-              <span
-                className={cn(
-                  'inline-block h-4 w-2 bg-[var(--color-paper)] align-middle transition-opacity duration-100',
-                  !cursorVisible && 'opacity-0',
-                )}
-              />
-            </div>
+          {done && !reduced && (
+            <button type="button" onClick={() => setPos(START)} aria-label="Repetir" title="Repetir" className={button}>
+              <FiRotateCcw />
+            </button>
           )}
+          <button type="button" onClick={copy} aria-label={copied ? 'Comandos copiados' : 'Copiar comandos'} title="Copiar" className={button}>
+            {copied ? <FiCheck className="text-emerald-400" /> : <FiCopy />}
+          </button>
         </div>
       </div>
-    </div>
+
+      <div ref={bodyRef} className="hide-scrollbar relative h-80 overflow-y-auto p-5 leading-7">
+        {commands.slice(0, shown + 1).map((line, i) => {
+          const active = !reduced && i === pos.i;
+          const lines = outputs[i] ?? [];
+          return (
+            <div key={i} className="mb-2 whitespace-pre-wrap break-words">
+              <div>
+                {prompt}
+                <Highlighted text={active ? line.slice(0, pos.chars) : line} />
+                {active && !pos.ran && cursor}
+              </div>
+              {lines.slice(0, active ? pos.outs : lines.length).map((out, j) => (
+                <motion.div
+                  key={j}
+                  initial={reduced ? false : { opacity: 0, x: -8 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  className={/^\s*✓/.test(out) ? 'text-emerald-400' : 'text-[var(--color-paper-dim)]'}
+                >
+                  {out}
+                </motion.div>
+              ))}
+            </div>
+          );
+        })}
+        {done && (
+          <div>
+            {prompt}
+            {cursor}
+          </div>
+        )}
+      </div>
+    </motion.div>
   );
 }
