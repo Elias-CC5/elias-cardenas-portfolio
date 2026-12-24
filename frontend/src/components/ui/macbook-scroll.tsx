@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { MotionValue, motion, useReducedMotion, useScroll, useTransform } from "motion/react";
 import { cn } from "@/lib/utils";
+import { projects as portfolio } from "@/data/portfolio";
 import {
   IconBrightnessDown, IconBrightnessUp, IconCaretDownFilled, IconCaretLeftFilled,
   IconCaretRightFilled, IconCaretUpFilled, IconChevronUp, IconCommand, IconMicrophone,
@@ -305,4 +306,91 @@ export const OptionKey = ({ className }: { className?: string }) => (
     <rect stroke="currentColor" strokeWidth={2} x="18" y="5" width="10" height="2" />
     <polygon stroke="currentColor" strokeWidth={2} points="10.6,5 4,5 4,7 9.4,7 18.4,27 28,27 28,25 19.6,25 " />
   </svg>
+);
+
+type MacProject = {
+  title: string;
+  /** Captura del proyecto, idealmente 16:10. */
+  src: string;
+  /** Enlace al proyecto en vivo. */
+  href?: string;
+  /** Tu rol en el proyecto. */
+  role?: string;
+};
+
+// PyFGroup y la tesis de catering, tomados de data/portfolio
+const FEATURED: MacProject[] = [
+  portfolio.find((p) => /pyf/i.test(`${p.id} ${p.title}`)),
+  portfolio.find((p) => p.id === "tesis-catering"),
+].flatMap((p) =>
+  p?.coverImage ? [{ title: p.title, src: p.coverImage, href: p.repoUrl, role: p.myRole }] : [],
+);
+
+/** Una MacBook con la misma animación de `MacbookScroll`, ajustada para ir en pareja. */
+function OpenMac({ project }: { project: MacProject }) {
+  const reduced = useReducedMotion();
+  const ref = useRef<HTMLDivElement>(null);
+  const [isMobile, setIsMobile] = useState(false);
+  const name = project.title.split('—')[0].trim();
+
+  useEffect(() => {
+    setIsMobile(window.innerWidth < 768);
+  }, []);
+
+  // Primero se abre; después, al seguir bajando, la pantalla desciende
+  const { scrollYProgress: opening } = useScroll({ target: ref, offset: ["start 0.8", "start 0.15"] });
+  const { scrollYProgress: leaving } = useScroll({ target: ref, offset: ["start 0.15", "end start"] });
+
+  // Con 1.5 (valor original) las dos pantallas se encimarían
+  const open = isMobile ? 1 : 1.15;
+  const scaleX = useTransform(opening, [0, 1], reduced ? [open, open] : [1.2, open]);
+  const scaleY = useTransform(opening, [0, 1], reduced ? [open, open] : [0.6, open]);
+  const rotate = useTransform(opening, [0, 0.4, 1], reduced ? [0, 0, 0] : [-28, -28, 0]);
+  const translate = useTransform(leaving, [0, 1], [0, reduced ? 0 : 260]);
+
+  return (
+    <div ref={ref}>
+      <figure className="flex w-[32rem] flex-col items-center [zoom:0.62] sm:[zoom:0.9] lg:[zoom:0.72] xl:[zoom:0.9] 2xl:[zoom:1.1]">
+        <figcaption className="mb-10 text-center text-2xl font-semibold tracking-tight">
+          {name}
+          {project.role && (
+            <span className="mt-2 block text-base font-normal opacity-60">{project.role}</span>
+          )}
+        </figcaption>
+
+        <Lid
+          scaleX={scaleX}
+          scaleY={scaleY}
+          rotate={rotate}
+          translate={translate}
+          screen={
+            <a href={project.href} target="_blank" rel="noreferrer" aria-label={name} className="block h-full">
+              <img src={project.src} alt={name} className="h-full w-full object-cover object-left-top" />
+            </a>
+          }
+        />
+
+        <div className="relative -z-10 h-[22rem] w-[32rem] overflow-hidden rounded-2xl border-t border-white/15 bg-gradient-to-b from-[#2e2e31] to-[#1c1c1f] shadow-[0_40px_70px_-25px_rgba(0,0,0,0.6)]">
+          <div className="relative h-10 w-full">
+            <div className="absolute inset-x-0 mx-auto h-4 w-[80%] bg-black" />
+          </div>
+          <div className="flex">
+            <div className="w-[10%] overflow-hidden"><SpeakerGrid /></div>
+            <div className="w-[80%]"><Keypad /></div>
+            <div className="w-[10%] overflow-hidden"><SpeakerGrid /></div>
+          </div>
+          <Trackpad />
+        </div>
+      </figure>
+    </div>
+  );
+}
+
+/** Dos proyectos, uno a cada lado. En pantallas pequeñas se apilan. */
+export const DualMacbook = ({ projects = FEATURED }: { projects?: MacProject[] }) => (
+  <div className="flex w-full flex-col items-center justify-center gap-16 px-4 py-24 lg:flex-row lg:items-start lg:gap-32">
+    {projects.map((project) => (
+      <OpenMac key={project.title} project={project} />
+    ))}
+  </div>
 );
